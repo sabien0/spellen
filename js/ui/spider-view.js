@@ -6,11 +6,15 @@ import { load, save, remove } from '../core/storage.js';
 import { apply, canDeal, isWon, runStart } from '../games/spider/rules.js';
 import { hint, positionKey } from '../games/spider/solver.js';
 import { findGame } from '../games/registry.js';
+import { levelSeed, markSolved } from '../core/progress.js';
 import { icon } from './icons.js';
 import { goBack } from './nav.js';
-import { levelNames } from './levels.js';
+import { levelLabel, levelNames } from './levels.js';
+import { renderLevelSelect } from './level-select.js';
+import { encodeSave, restoreSaved } from './spider-save.js';
 import { measure, renderTableau, renderDone, renderStock } from './spider-render.js';
 
+export { encodeSave, restoreSaved };
 export const HISTORY_CAP = 500;
 export const NO_HINT = 'Geen zinvolle zet meer. Gebruik Ongedaan.';
 const KEY = 'spel:spider';
@@ -93,52 +97,6 @@ export function removalDisplay(prev, move, result) {
   return { state: { ...after, columns, done: prev.done }, runs };
 }
 
-// Saved form: every card is one integer, id * 2 + (face up ? 1 : 0). The id fixes rank
-// and suit (js/games/spider/cards.js: id = set * 13 + rank - 1, suit = set % suits).
-const DECK_SIZE = 104;
-const encodeCard = (card) => card.id * 2 + (card.up ? 1 : 0);
-
-function encodeState(s) {
-  return { suits: s.suits, columns: s.columns.map((c) => c.map(encodeCard)), stock: s.stock.map(encodeCard), done: s.done.slice() };
-}
-
-export function encodeSave(level, state, history) {
-  return { level, state: encodeState(state), history: history.map(encodeState) };
-}
-
-// Null for anything that is not a well-formed saved state (corrupt or old format).
-function decodeState(e) {
-  if (!e || typeof e !== 'object' || ![1, 2, 4].includes(e.suits)) return null;
-  if (!Array.isArray(e.columns) || e.columns.length !== 10 || !e.columns.every(Array.isArray)) return null;
-  if (!Array.isArray(e.stock) || !Array.isArray(e.done) || e.done.length > 8) return null;
-  if (!e.done.every((suit) => Number.isInteger(suit) && suit >= 0 && suit < e.suits)) return null;
-  const seen = new Set();
-  const decodeCard = (n) => {
-    if (!Number.isInteger(n) || n < 0 || n >= DECK_SIZE * 2) return null;
-    const id = Math.floor(n / 2);
-    if (seen.has(id)) return null;
-    seen.add(id);
-    return { rank: id % 13 + 1, suit: Math.floor(id / 13) % e.suits, up: n % 2 === 1, id };
-  };
-  const decodeList = (list) => {
-    const out = list.map(decodeCard);
-    return out.includes(null) ? null : out;
-  };
-  const columns = e.columns.map(decodeList);
-  const stock = decodeList(e.stock);
-  if (columns.includes(null) || !stock) return null;
-  return { suits: e.suits, columns, stock, done: e.done.slice() };
-}
-
-export function restoreSaved(saved) {
-  if (!saved || typeof saved !== 'object' || ![1, 2, 3].includes(saved.level)) return null;
-  const state = decodeState(saved.state);
-  if (!state) return null;
-  const history = Array.isArray(saved.history) ? saved.history.map(decodeState) : [];
-  if (history.includes(null)) return null;
-  return { level: saved.level, state, history };
-}
-
 export function mountSpiderView(root) {
   const game = findGame('spider');
   const names = levelNames(game);
@@ -146,6 +104,7 @@ export function mountSpiderView(root) {
   let token = 0;
   const timers = new Set();
   let level = 1;
+  let levelNr = null; // null: a game from before numbered levels
   let state = null;
   let history = [];
   let busy = false; // animation or finish: no input
@@ -165,7 +124,7 @@ export function mountSpiderView(root) {
 
   function header(withLevel) {
     const middle = withLevel
-      ? `<span class="title"><h1 class="small">${game.name}</h1><span class="level">${names[level - 1]}</span></span>
+      ? `<span class="title"><h1 class="small">${game.name}</h1><span class="level">${levelLabel(names[level - 1], levelNr)}</span></span>
          <button class="text-btn" type="button" data-new>Nieuw spel</button>`
       : `<h1 class="small">${game.name}</h1>`;
     return `
@@ -181,7 +140,7 @@ export function mountSpiderView(root) {
     busy = false;
     press = null;
     root.innerHTML = html;
-    root.querySelector('[data-back]').addEventListener('click', goHome);
+    root.querySelector('[data-back]')?.addEventListener('click', goHome);
   }
 
   function showPicker() {
@@ -194,17 +153,38 @@ export function mountSpiderView(root) {
           <button class="level-btn" type="button" data-level="${i + 1}">${name}</button>`).join('')}
       </div>`);
     root.querySelectorAll('[data-level]').forEach((btn) => {
-      btn.addEventListener('click', () => start(Number(btn.dataset.level)));
+      btn.addEventListener('click', () => showGrid(Number(btn.dataset.level)));
     });
   }
 
-  function start(lvl) {
+  function showGrid(lvl) {
+    state = null;
+    setScreen('');
+    renderLevelSelect(root, { game, level: lvl, onPick: (nr) => pick(lvl, nr), onBack: showPicker });
+  }
+
+  // The saved game (if any) is kept until a level is picked: resume it, or confirm stopping it.
+  function pick(lvl, nr) {
+    const saved = restoreSaved(load(KEY, null));
+    if (saved && saved.level === lvl && saved.levelNr === nr) {
+      level = lvl;
+      levelNr = nr;
+      play(saved.state, saved.history);
+      return;
+    }
+    const go = () => { remove(KEY); start(lvl, nr); };
+    if (!saved || !saved.history.length) go();
+    else confirmNew(go);
+  }
+
+  function start(lvl, nr) {
     state = null;
     setScreen(`${header(false)}${LOADING}`);
     const mine = token;
-    requestPuzzle('spider', lvl).then((dealt) => {
+    requestPuzzle('spider', lvl, levelSeed('spider', lvl, nr)).then((dealt) => {
       if (!alive || mine !== token) return;
       level = lvl;
+      levelNr = nr;
       play(dealt, []);
       persist();
     }, () => {
@@ -213,7 +193,7 @@ export function mountSpiderView(root) {
     });
   }
 
-  const persist = () => save(KEY, encodeSave(level, state, history));
+  const persist = () => save(KEY, encodeSave(level, state, history, levelNr));
 
   function play(s, h) {
     state = s;
@@ -432,6 +412,7 @@ export function mountSpiderView(root) {
   function onWin() {
     busy = true;
     remove(KEY);
+    if (levelNr) markSolved('spider', level, levelNr);
     buzz('win');
     const piles = [...els.done.children];
     if (prefersReducedMotion()) { showFinish(); return; }
@@ -451,17 +432,21 @@ export function mountSpiderView(root) {
     const el = overlay(`
       <h2>Gewonnen!</h2>
       <div class="panel-actions">
-        <button class="primary" type="button" data-again>Nog een</button>
+        <button class="primary" type="button" data-again>${levelNr ? 'Volgend level' : 'Nog een'}</button>
         <button type="button" data-home>Terug</button>
       </div>`, true);
-    el.querySelector('[data-again]').addEventListener('click', () => start(level));
-    el.querySelector('[data-home]').addEventListener('click', goHome);
+    el.querySelector('[data-again]').addEventListener('click', () => (levelNr ? start(level, levelNr + 1) : showGrid(level)));
+    el.querySelector('[data-home]').addEventListener('click', () => (levelNr ? showGrid(level) : goHome()));
   }
 
+  // Nieuw spel keeps the save: stopping it is confirmed when another level is picked.
   function onNewGame() {
     if (busy || press) return;
-    const stop = () => { remove(KEY); showPicker(); };
-    if (!history.length) { stop(); return; }
+    if (!history.length) remove(KEY);
+    showPicker();
+  }
+
+  function confirmNew(stop) {
     if (root.querySelector('.overlay')) return;
     const el = overlay(`
       <p>${CONFIRM_NEW}</p>
@@ -485,6 +470,7 @@ export function mountSpiderView(root) {
     const restored = restoreSaved(saved);
     if (restored) {
       level = restored.level;
+      levelNr = restored.levelNr ?? null;
       play(restored.state, restored.history);
       resumed = true;
     }

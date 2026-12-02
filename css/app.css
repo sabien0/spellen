@@ -176,6 +176,44 @@ button:focus-visible,
 
 .lead { margin: 0 0 12px; color: var(--muted); }
 
+/* Levelraster */
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(var(--tap), 1fr));
+  gap: 8px;
+  max-width: 440px;
+  margin-top: 8px;
+  padding-bottom: 16px;
+}
+
+.level-tile {
+  position: relative;
+  aspect-ratio: 1;
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.level-tile.solved { background: var(--ok); }
+.level-tile.next { border: 2px solid var(--accent); }
+.level-tile:active { background: var(--accent-fill); border-color: var(--accent); }
+
+.level-check {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 14px;
+  height: 14px;
+  color: var(--text);
+  opacity: 0.7;
+}
+
 /* Laden */
 .loading {
   display: flex;

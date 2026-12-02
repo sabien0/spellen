@@ -1,13 +1,17 @@
 import { registry } from '../games/registry.js';
 import { icon } from './icons.js';
-import { loadSaved, savedLevelName } from './levels.js';
+import { levelLabel, loadSaved, savedLevelName, savedLevelNr } from './levels.js';
 import { navigate } from './nav.js';
+import { solvedCount } from '../core/progress.js';
 
 function subline(game) {
   const saved = loadSaved(game.id);
-  if (!saved) return 'Nieuw spel';
+  if (!saved) {
+    const total = solvedCount(game.id);
+    return total > 0 ? `${total} opgelost` : 'Nieuw spel';
+  }
   const name = savedLevelName(game, saved);
-  return name ? `${name} · bezig` : 'Bezig';
+  return name ? `${levelLabel(name, savedLevelNr(saved))} · bezig` : 'Bezig';
 }
 
 export function renderHome(root) {

@@ -16,3 +16,14 @@ export function savedLevelName(game, saved) {
   const level = Number.isInteger(saved.level) ? saved.level : saved.puzzle?.level;
   return levelNames(game)[level - 1] || null;
 }
+
+// Level number of a save: undefined when absent (old save), null when present but invalid.
+export function savedLevelNr(saved) {
+  if (!saved || typeof saved !== 'object' || saved.levelNr === undefined) return undefined;
+  return Number.isInteger(saved.levelNr) && saved.levelNr >= 1 ? saved.levelNr : null;
+}
+
+// Header text in a game: "{Niveau} · Level {n}", or only the niveau without a level number.
+export function levelLabel(name, nr) {
+  return nr ? `${name} · Level ${nr}` : name;
+}

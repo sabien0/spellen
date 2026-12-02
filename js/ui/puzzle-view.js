@@ -6,7 +6,9 @@ import { buzz, flash } from '../core/feedback.js';
 import { save, remove } from '../core/storage.js';
 import { icon } from './icons.js';
 import { goBack } from './nav.js';
-import { levelNames, loadSaved } from './levels.js';
+import { levelLabel, levelNames, loadSaved, savedLevelNr } from './levels.js';
+import { renderLevelSelect } from './level-select.js';
+import { levelSeed, markSolved } from '../core/progress.js';
 import { renderers, paintBoard } from './renderers.js';
 
 export const CHECK_OK = 'Alles klopt tot nu toe.';
@@ -64,6 +66,7 @@ export function mountPuzzleView(root, gameId) {
   let token = 0; // bumps on every screen change; stale worker results are dropped
   const timers = new Set();
   let session = null;
+  let levelNr = null; // null: a game from before numbered levels
   let cells = null;
   let message = '';
   let finished = false;
@@ -94,7 +97,17 @@ export function mountPuzzleView(root, gameId) {
     clearTimers();
     finished = false;
     root.innerHTML = html;
-    root.querySelector('[data-back]').addEventListener('click', goHome);
+    root.querySelector('[data-back]')?.addEventListener('click', goHome);
+  }
+
+  const persist = () => save(key, levelNr ? { ...session.toJSON(), levelNr } : session.toJSON());
+
+  // Saved session plus its level number, or null for no save / a save that cannot be restored.
+  function readSave(saved = loadSaved(gameId)) {
+    const nr = savedLevelNr(saved);
+    if (nr === null) return null;
+    const s = PuzzleSession.fromJSON(saved, engine);
+    return s ? { session: s, levelNr: nr ?? null } : null;
   }
 
   function showPicker() {
@@ -107,19 +120,39 @@ export function mountPuzzleView(root, gameId) {
           <button class="level-btn" type="button" data-level="${i + 1}">${name}</button>`).join('')}
       </div>`);
     root.querySelectorAll('[data-level]').forEach((btn) => {
-      btn.addEventListener('click', () => start(Number(btn.dataset.level)));
+      btn.addEventListener('click', () => showGrid(Number(btn.dataset.level)));
     });
   }
 
-  function start(level) {
+  function showGrid(level) {
+    session = null;
+    setScreen('');
+    renderLevelSelect(root, { game, level, onPick: (nr) => pick(level, nr), onBack: showPicker });
+  }
+
+  // The saved game (if any) is kept until a level is picked: resume it, or confirm stopping it.
+  function pick(level, nr) {
+    const saved = readSave();
+    if (saved && saved.levelNr === nr && saved.session.puzzle.level === level) {
+      levelNr = nr;
+      play(saved.session);
+      return;
+    }
+    const go = () => { remove(key); start(level, nr); };
+    if (!saved || !hasPlayerInput(saved.session)) go();
+    else confirmNew(go);
+  }
+
+  function start(level, nr) {
     session = null;
     setScreen(`${header()}${LOADING}`);
     const mine = token;
-    requestPuzzle(gameId, level).then((puzzle) => {
+    requestPuzzle(gameId, level, levelSeed(gameId, level, nr)).then((puzzle) => {
       if (!alive || mine !== token) return;
-      const s = PuzzleSession.create(puzzle, engine);
-      save(key, s.toJSON());
-      play(s);
+      levelNr = nr;
+      session = PuzzleSession.create(puzzle, engine);
+      persist();
+      play(session);
     }, () => {
       if (!alive || mine !== token) return;
       setScreen(`${header()}<p class="message error">${GEN_ERROR}</p>`);
@@ -133,7 +166,7 @@ export function mountPuzzleView(root, gameId) {
     const tools = TOOLS.filter(([act]) => act !== 'pencil' || engine.pencil);
     setScreen(`
       <div class="puzzle">
-        ${header(engine.levels[puzzle.level - 1] || '')}
+        ${header(levelLabel(engine.levels[puzzle.level - 1] || '', levelNr))}
         <div class="board-wrap"><div class="board board-${gameId}"></div></div>
         <p class="hint-line" aria-live="polite"></p>
         <div class="tools">
@@ -207,7 +240,7 @@ export function mountPuzzleView(root, gameId) {
 
   function afterAction(events) {
     if (events.solved) { onSolved(); return; }
-    save(key, session.toJSON());
+    persist();
     if (events.fullButWrong) message = FULL_BUT_WRONG;
     paint();
     if (events.lit.length) {
@@ -237,6 +270,7 @@ export function mountPuzzleView(root, gameId) {
   function onSolved() {
     finished = true;
     remove(key);
+    if (levelNr) markSolved(gameId, session.puzzle.level, levelNr);
     session.selected = null;
     message = '';
     paint();
@@ -263,17 +297,21 @@ export function mountPuzzleView(root, gameId) {
     const el = overlay(`
       <h2>Opgelost!</h2>
       <div class="panel-actions">
-        <button class="primary" type="button" data-again>Nog een</button>
+        <button class="primary" type="button" data-again>${levelNr ? 'Volgend level' : 'Nog een'}</button>
         <button type="button" data-home>Terug</button>
       </div>`, true);
-    el.querySelector('[data-again]').addEventListener('click', () => start(level));
-    el.querySelector('[data-home]').addEventListener('click', goHome);
+    el.querySelector('[data-again]').addEventListener('click', () => (levelNr ? start(level, levelNr + 1) : showGrid(level)));
+    el.querySelector('[data-home]').addEventListener('click', () => (levelNr ? showGrid(level) : goHome()));
   }
 
+  // Nieuw spel keeps the save: stopping it is confirmed when another level is picked.
   function onNewGame() {
     if (finished) return;
-    const stop = () => { remove(key); showPicker(); };
-    if (!hasPlayerInput(session)) { stop(); return; }
+    if (!hasPlayerInput(session)) remove(key);
+    showPicker();
+  }
+
+  function confirmNew(stop) {
     if (root.querySelector('.overlay')) return;
     const el = overlay(`
       <p>${CONFIRM_NEW}</p>
@@ -291,8 +329,8 @@ export function mountPuzzleView(root, gameId) {
   let resumed = false;
   if (restored) {
     try {
-      const s = PuzzleSession.fromJSON(restored, engine);
-      if (s) { play(s); resumed = true; }
+      const saved = readSave(restored);
+      if (saved) { levelNr = saved.levelNr; play(saved.session); resumed = true; }
     } catch { /* corrupt save */ }
   }
   if (!resumed) {
