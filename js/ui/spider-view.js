@@ -12,7 +12,7 @@ import { goBack } from './nav.js';
 import { levelLabel, levelNames } from './levels.js';
 import { renderLevelSelect } from './level-select.js';
 import { encodeSave, restoreSaved } from './spider-save.js';
-import { measure, renderTableau, renderDone, renderStock } from './spider-render.js';
+import { columnAt, measure, renderTableau, renderDone, renderStock } from './spider-render.js';
 
 export { encodeSave, restoreSaved };
 export const HISTORY_CAP = 500;
@@ -335,8 +335,8 @@ export function mountSpiderView(root) {
 
   function hitTest(e) {
     const box = els.tableau.getBoundingClientRect();
-    const col = Math.floor((e.clientX - box.left) / (size.cardW + size.gap));
-    if (col < 0 || col > 9) return null;
+    const col = columnAt(e.clientX - box.left, size);
+    if (col === null) return null;
     const tops = view.tops[col];
     const y = e.clientY - box.top;
     let index = -1;
@@ -460,8 +460,15 @@ export function mountSpiderView(root) {
   }
 
   // Re-layout when the screen size changes (rotation, address bar).
-  const onResize = () => { if (state && els.tableau && !busy && !press && els.tableau.isConnected) paint(); };
-  globalThis.addEventListener('resize', onResize);
+  // While an animation or a drag is running, try again shortly (a few times) so the new
+  // size is not missed; after a win the screen stays busy, so the retries stop.
+  const onResize = (tries = 10) => {
+    if (!state || !els.tableau || !els.tableau.isConnected) return;
+    if (!busy && !press) paint();
+    else if (tries > 0) later(() => onResize(tries - 1), 300);
+  };
+  const resizeListener = () => onResize();
+  globalThis.addEventListener('resize', resizeListener);
 
   // Resume a saved game; a save that cannot be restored or painted falls back to the picker.
   const saved = load(KEY, null);
@@ -485,7 +492,7 @@ export function mountSpiderView(root) {
       alive = false;
       token++;
       clearTimers();
-      globalThis.removeEventListener('resize', onResize);
+      globalThis.removeEventListener('resize', resizeListener);
     },
   };
 }
