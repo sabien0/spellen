@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cardLabel, cardHtml, columnTops } from '../js/ui/spider-render.js';
-import { bestMove, canDrop, pushHistory, removalDisplay, restoreSaved, HISTORY_CAP } from '../js/ui/spider-view.js';
+import { bestMove, canDrop, encodeSave, pushHistory, removalDisplay, restoreSaved, HISTORY_CAP } from '../js/ui/spider-view.js';
 import { apply } from '../js/games/spider/rules.js';
-import { deal } from '../js/games/spider/cards.js';
+import { deal, makeDeck } from '../js/games/spider/cards.js';
 import { mulberry32 } from '../js/core/rng.js';
 
 let nextId = 5000;
@@ -114,13 +114,68 @@ test('removalDisplay works for a deal that completes a run', () => {
 
 test('restoreSaved accepts a valid save and rejects broken ones', () => {
   const s = deal(2, mulberry32(3));
-  const ok = restoreSaved({ level: 2, state: s, history: [s] });
+  const ok = restoreSaved(encodeSave(2, s, [s]));
   assert.equal(ok.level, 2);
   assert.equal(ok.history.length, 1);
   assert.equal(restoreSaved(null), null);
-  assert.equal(restoreSaved({ level: 4, state: s, history: [] }), null);
+  assert.equal(restoreSaved(encodeSave(4, s, [])), null);
   assert.equal(restoreSaved({ level: 1, state: { columns: [] }, history: [] }), null);
-  assert.deepEqual(restoreSaved({ level: 1, state: s }).history, []);
+  const { history: _h, ...noHistory } = encodeSave(1, s, []);
+  assert.deepEqual(restoreSaved(noHistory).history, []);
+});
+
+// Mid-game position with a done pile (the first spades run), face-up runs and a stock.
+function midGame() {
+  const deck = makeDeck(2);
+  const rest = deck.slice(13);
+  const columns = [];
+  for (let c = 0; c < 10; c++) columns.push([]);
+  rest.slice(0, 41).forEach((card, i) => {
+    const column = columns[i % 10];
+    column.push({ ...card, up: i >= 25 });
+  });
+  return { suits: 2, columns, stock: rest.slice(41), done: [0] };
+}
+
+test('encodeSave stores cards as integers and restoreSaved decodes them exactly', () => {
+  const s = midGame();
+  const first = deal(2, mulberry32(7));
+  const saved = encodeSave(2, s, [first, s]);
+  assert.equal(saved.level, 2);
+  for (const st of [saved.state, ...saved.history]) {
+    for (const c of [...st.columns.flat(), ...st.stock]) assert.ok(Number.isInteger(c));
+  }
+  const back = restoreSaved(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(back, { level: 2, state: s, history: [first, s] });
+  assert.deepEqual(back.state.done, [0]);
+  assert.ok(back.state.columns.flat().some((c) => c.up));
+  assert.ok(back.state.columns.flat().some((c) => !c.up));
+  // 4 suits: id 13..25 is suit 1, id 26..38 suit 2.
+  const four = deal(4, mulberry32(9));
+  assert.deepEqual(restoreSaved(encodeSave(3, four, [])).state, four);
+});
+
+test('restoreSaved rejects corrupt card data', () => {
+  const good = encodeSave(2, midGame(), []);
+  const broken = (fn) => {
+    const copy = JSON.parse(JSON.stringify(good));
+    fn(copy);
+    return restoreSaved(copy);
+  };
+  assert.notEqual(broken(() => {}), null);
+  assert.equal(broken((x) => { x.state.columns[0][0] = 1.5; }), null);
+  assert.equal(broken((x) => { x.state.columns[0][0] = '3'; }), null);
+  assert.equal(broken((x) => { x.state.columns[0][0] = -1; }), null);
+  assert.equal(broken((x) => { x.state.columns[0][0] = 208; }), null); // id 104
+  assert.equal(broken((x) => { x.state.stock[0] = x.state.columns[0][0]; }), null); // duplicate id
+  assert.equal(broken((x) => { x.state.stock[0] = x.state.columns[0][0] ^ 1; }), null); // same id, other face
+  assert.equal(broken((x) => { x.state.columns[3] = null; }), null);
+  assert.equal(broken((x) => { x.state.done = [7]; }), null);
+  assert.equal(broken((x) => { x.state.suits = 3; }), null);
+  assert.equal(broken((x) => { x.history = [{ ...x.state, stock: [1.5] }]; }), null);
+  // The old object format is not accepted either.
+  const s = deal(2, mulberry32(3));
+  assert.equal(restoreSaved({ level: 2, state: s, history: [] }), null);
 });
 
 test('canDrop: only a movable run onto a fitting column; stale indexes never throw', () => {
