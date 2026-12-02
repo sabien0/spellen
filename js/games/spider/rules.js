@@ -3,15 +3,18 @@
 export const EMPTY_COLUMN_REASON = 'Vul eerst alle lege kolommen.';
 export const EMPTY_STOCK_REASON = 'De stapel is leeg.';
 
+// Whether card `above` continues a run on card `below`: both face-up, same suit, one rank lower.
+export function continuesRun(below, above) {
+  return below.up && above.up && below.suit === above.suit && below.rank === above.rank + 1;
+}
+
 // Index of the first card of the longest movable run at the top of the column:
 // face-up, one suit, descending by one. Returns column.length for an empty column.
 export function runStart(column) {
   let i = column.length - 1;
   if (i < 0 || !column[i].up) return column.length;
   while (i > 0) {
-    const below = column[i - 1];
-    const above = column[i];
-    if (!below.up || below.suit !== above.suit || below.rank !== above.rank + 1) break;
+    if (!continuesRun(column[i - 1], column[i])) break;
     i--;
   }
   return i;

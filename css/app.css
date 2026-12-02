@@ -733,7 +733,15 @@ button:focus-visible,
   .spider .tableau { grid-area: tableau; margin: 0; }
   .spider .hint-line { grid-area: line; min-height: 0; margin: 0; font-size: 0.875rem; }
   .spider-bar { grid-area: bar; flex-wrap: wrap; justify-content: space-between; }
-  .spider-bar .done-piles { order: 1; }
+  /* Done piles and stock share one row of 184px: the eight piles fan out by at most 10px,
+     less for big cards (184 - 6 gap - stock - first pile, over 7 steps). */
+  .spider-bar .done-piles {
+    order: 1;
+    --fan: min(10px, max(3px, (178px - 2 * var(--cw)) / 7));
+    width: calc(var(--cw) + 7 * var(--fan));
+  }
+  .spider-bar .done-piles .sc { margin-right: calc(var(--fan) - var(--cw)); }
+  .spider-bar .done-piles .sc:last-child { margin-right: 0; }
   .spider-bar .stock { order: 2; }
   .spider-bar .tool { order: 3; flex: 1 1 calc(50% - 3px); }
 }

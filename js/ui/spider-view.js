@@ -460,14 +460,25 @@ export function mountSpiderView(root) {
   }
 
   // Re-layout when the screen size changes (rotation, address bar).
-  // While an animation or a drag is running, try again shortly (a few times) so the new
-  // size is not missed; after a win the screen stays busy, so the retries stop.
-  const onResize = (tries = 10) => {
-    if (!state || !els.tableau || !els.tableau.isConnected) return;
-    if (!busy && !press) paint();
-    else if (tries > 0) later(() => onResize(tries - 1), 300);
+  // A press or drag is cancelled (its geometry is stale: the grid re-centres at once).
+  // During a run animation nothing is painted: its last step paints with a fresh measure.
+  // Bursts of resize events are folded into one re-layout per frame.
+  let resizeQueued = false;
+  function relayout() {
+    resizeQueued = false;
+    if (!alive || !state || !els.tableau || !els.tableau.isConnected) return;
+    if (press) {
+      if (press.dragging) cancelDrag();
+      else press = null;
+    }
+    if (!busy) paint();
+  }
+  const resizeListener = () => {
+    if (resizeQueued) return;
+    resizeQueued = true;
+    const frame = globalThis.requestAnimationFrame || ((fn) => setTimeout(fn, 16));
+    frame(relayout);
   };
-  const resizeListener = () => onResize();
   globalThis.addEventListener('resize', resizeListener);
 
   // Resume a saved game; a save that cannot be restored or painted falls back to the picker.
