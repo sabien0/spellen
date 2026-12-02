@@ -5,6 +5,7 @@ import { findGame } from '../games/registry.js';
 import { buzz, flash } from '../core/feedback.js';
 import { save, remove } from '../core/storage.js';
 import { icon } from './icons.js';
+import { goBack } from './nav.js';
 import { levelNames, loadSaved } from './levels.js';
 import { renderers, paintBoard } from './renderers.js';
 
@@ -73,7 +74,7 @@ export function mountPuzzleView(root, gameId) {
     timers.add(t);
   };
   const clearTimers = () => { for (const t of timers) clearTimeout(t); timers.clear(); };
-  const goHome = () => { location.hash = '#/'; };
+  const goHome = () => goBack();
 
   // Without a level name: picker/loading header (back + name only).
   function header(levelName) {

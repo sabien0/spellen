@@ -1,6 +1,7 @@
 import { registry } from '../games/registry.js';
 import { icon } from './icons.js';
 import { loadSaved, savedLevelName } from './levels.js';
+import { navigate } from './nav.js';
 
 function subline(game) {
   const saved = loadSaved(game.id);
@@ -28,6 +29,6 @@ export function renderHome(root) {
         </li>`).join('')}
     </ul>`;
   root.querySelectorAll('[data-go]').forEach((el) => {
-    el.addEventListener('click', () => { location.hash = el.dataset.go; });
+    el.addEventListener('click', () => navigate(el.dataset.go));
   });
 }

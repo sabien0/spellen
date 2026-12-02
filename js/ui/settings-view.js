@@ -1,5 +1,6 @@
 import { getSettings, setSettings, applyTheme } from '../core/settings.js';
 import { icon } from './icons.js';
+import { goBack } from './nav.js';
 
 const THEMES = [
   { value: 'licht', label: 'Licht' },
@@ -29,7 +30,7 @@ export function renderSettings(root) {
       </div>
     </section>`;
 
-  root.querySelector('[data-back]').addEventListener('click', () => { location.hash = '#/'; });
+  root.querySelector('[data-back]').addEventListener('click', () => goBack());
 
   const options = [...root.querySelectorAll('[data-theme-value]')];
   options.forEach((btn) => btn.addEventListener('click', () => {

@@ -29,6 +29,7 @@ const APP_FILES = [
   './js/ui/home.js',
   './js/ui/icons.js',
   './js/ui/levels.js',
+  './js/ui/nav.js',
   './js/ui/puzzle-view.js',
   './js/ui/renderers.js',
   './js/ui/settings-view.js',

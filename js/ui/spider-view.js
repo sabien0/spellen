@@ -7,6 +7,7 @@ import { apply, canDeal, isWon, runStart } from '../games/spider/rules.js';
 import { hint, positionKey } from '../games/spider/solver.js';
 import { findGame } from '../games/registry.js';
 import { icon } from './icons.js';
+import { goBack } from './nav.js';
 import { levelNames } from './levels.js';
 import { measure, renderTableau, renderDone, renderStock } from './spider-render.js';
 
@@ -116,7 +117,7 @@ export function mountSpiderView(root) {
     timers.add(t);
   };
   const clearTimers = () => { for (const t of timers) clearTimeout(t); timers.clear(); };
-  const goHome = () => { location.hash = '#/'; };
+  const goHome = () => goBack();
 
   function header(withLevel) {
     const middle = withLevel
