@@ -98,9 +98,12 @@ function findSingle(st, prefer) {
   return null;
 }
 
+// "dit blok" (het-woord), "deze rij" / "deze kolom" (de-woorden).
+const groupPhrase = (kind) => (kind === 'blok' ? 'dit blok' : `deze ${kind}`);
+
 function singleText(s) {
   if (s.technique === 'naked-single') return `Dit vakje kan alleen nog een ${s.v} zijn.`;
-  return `In deze ${UNITS[s.unit].kind} kan de ${s.v} alleen nog hier.`;
+  return `In ${groupPhrase(UNITS[s.unit].kind)} kan de ${s.v} alleen nog hier.`;
 }
 
 // ---------- eliminations ----------
@@ -177,10 +180,10 @@ function nakedSubset(st, size, technique) {
     const res = pick(0, [], 0);
     if (res) {
       const ds = DIGITS[res.mask];
-      const kind = UNITS[u].kind;
+      const group = groupPhrase(UNITS[u].kind);
       const text = size === 2
-        ? `Twee vakjes in deze ${kind} delen ${ds[0]} en ${ds[1]}, dus vallen die hier af.`
-        : `Drie vakjes in deze ${kind} delen ${ds[0]}, ${ds[1]} en ${ds[2]}, dus vallen die hier af.`;
+        ? `Twee vakjes in ${group} delen ${ds[0]} en ${ds[1]}, dus vallen die hier af.`
+        : `Drie vakjes in ${group} delen ${ds[0]}, ${ds[1]} en ${ds[2]}, dus vallen die hier af.`;
       return { technique, cells: res.touched, text };
     }
   }
@@ -199,7 +202,7 @@ function hiddenPair(st) {
         const touched = eliminate(st, pos[x], ALL & ~keep);
         if (touched.length) {
           return { technique: 'hidden-pair', cells: touched,
-            text: `In deze ${UNITS[u].kind} kunnen de ${x} en de ${y} alleen in twee vakjes, dus vallen de andere cijfers daar af.` };
+            text: `In ${groupPhrase(UNITS[u].kind)} kunnen de ${x} en de ${y} alleen in twee vakjes, dus vallen de andere cijfers daar af.` };
         }
       }
     }

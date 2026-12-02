@@ -120,7 +120,7 @@ test('nextStep on the easy puzzle gives a correct single with a Dutch reason', (
     assert.equal(step.reason, `Dit vakje kan alleen nog een ${v} zijn.`);
   } else {
     assert.equal(step.technique, 'hidden-single');
-    assert.match(step.reason, new RegExp(`^In deze (rij|kolom|blok) kan de ${v} alleen nog hier\\.$`));
+    assert.match(step.reason, new RegExp(`^In (deze rij|deze kolom|dit blok) kan de ${v} alleen nog hier\\.$`));
   }
 });
 
@@ -139,7 +139,7 @@ test('nextStep on the naked-pair puzzle needs a level-2 technique and explains i
     board[r][c] = step.value;
   }
   assert.ok(['pointing', 'claiming', 'naked-pair'].includes(step.technique));
-  assert.match(step.reason, /^(In blok \d moet de \d in (rij|kolom) \d staan, dus valt de \d hier af\.|Twee vakjes in deze (rij|kolom|blok) delen \d en \d, dus vallen die hier af\.) (Dit vakje kan alleen nog een \d zijn\.|In deze (rij|kolom|blok) kan de \d alleen nog hier\.)$/);
+  assert.match(step.reason, /^(In blok \d moet de \d in (rij|kolom) \d staan, dus valt de \d hier af\.|Twee vakjes in (deze rij|deze kolom|dit blok) delen \d en \d, dus vallen die hier af\.) (Dit vakje kan alleen nog een \d zijn\.|In (deze rij|deze kolom|dit blok) kan de \d alleen nog hier\.)$/);
   // At level 1 the same board yields no step.
   assert.equal(engine.nextStep({ ...p, level: 1 }, board), null);
 });
@@ -161,6 +161,26 @@ test('following nextStep solves generated puzzles of every level with correct va
         open--;
       }
     }
+  }
+});
+
+test('Dutch grammar: "dit blok" for blocks, "deze rij/kolom" for rows and columns', () => {
+  let blockReason = null;
+  const reasons = [];
+  for (let seed = 1; seed <= 3; seed++) {
+    const p = engine.generate(3, mulberry32(seed));
+    const board = p.givens.map((row) => row.slice());
+    for (let step = engine.nextStep(p, board); step; step = engine.nextStep(p, board)) {
+      reasons.push(step.reason);
+      if (!blockReason && step.technique === 'hidden-single' && step.reason.includes('blok')) blockReason = step.reason;
+      board[step.cell[0]][step.cell[1]] = step.value;
+    }
+  }
+  assert.ok(blockReason, 'expected a hidden single in a block');
+  assert.ok(blockReason.startsWith('In dit blok kan de '), blockReason);
+  for (const reason of reasons) {
+    assert.ok(!reason.includes('deze blok'), reason);
+    assert.ok(!/dit (rij|kolom)/.test(reason), reason);
   }
 });
 
