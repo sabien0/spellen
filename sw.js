@@ -35,6 +35,7 @@ const APP_FILES = [
   './js/ui/puzzle-view.js',
   './js/ui/renderers.js',
   './js/ui/settings-view.js',
+  './js/ui/spider-anim.js',
   './js/ui/spider-render.js',
   './js/ui/spider-save.js',
   './js/ui/spider-view.js',

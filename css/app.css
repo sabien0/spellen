@@ -627,6 +627,20 @@ button:focus-visible,
   transition: transform 0.22s ease-in;
 }
 
+/* Een zet of gedeelde kaart glijdt naar zijn plek (js/ui/spider-anim.js). */
+.sc.gliding { z-index: 20; }
+.sc.gliding.launched { z-index: 21; }
+
+/* Een gedeelde kaart ligt dicht tot hij in zijn kolom landt. */
+.sc.waiting {
+  border-color: var(--accent);
+  background: repeating-linear-gradient(135deg,
+    var(--accent) 0 3px,
+    color-mix(in srgb, var(--accent) 62%, var(--surface)) 3px 6px);
+  box-shadow: inset 0 0 0 2px var(--surface), 0 1px 2px color-mix(in srgb, var(--text) 12%, transparent);
+}
+.sc.waiting > *, .sc.waiting::before { visibility: hidden; }
+
 .sc.dragging {
   z-index: 30;
   box-shadow: 0 6px 14px color-mix(in srgb, var(--text) 30%, transparent);

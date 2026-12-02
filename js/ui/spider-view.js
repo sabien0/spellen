@@ -13,6 +13,7 @@ import { levelLabel, levelNames } from './levels.js';
 import { renderLevelSelect } from './level-select.js';
 import { encodeSave, restoreSaved } from './spider-save.js';
 import { columnAt, measure, renderTableau, renderDone, renderStock } from './spider-render.js';
+import { dealOrder, elementsById, flip, measure as measureCards } from './spider-anim.js';
 
 export { encodeSave, restoreSaved };
 export const HISTORY_CAP = 500;
@@ -27,6 +28,9 @@ const LOADING = `
   </div>`;
 const CARD_STEP_MS = 60; // completed run: per card
 const FLY_MS = 220; // one card flying to the done pile (css/app.css)
+const GLIDE_MS = 200; // a moved card gliding to its new place
+const DEAL_MS = 220; // a dealt card flying from the stock to its column
+const DEAL_STEP_MS = 70; // between dealt cards
 const DRAG_START_PX = 8;
 
 const prefersReducedMotion = () => typeof globalThis.matchMedia === 'function'
@@ -112,6 +116,8 @@ export function mountSpiderView(root) {
   let marks = {};
   let els = {};
   let view = null; // last renderTableau result
+  let shown = null; // the state last painted (view.cards matches its columns)
+  let glide = null; // AbortController of a running move or deal animation
   let size = null;
   let press = null; // pointer state
 
@@ -137,6 +143,7 @@ export function mountSpiderView(root) {
   function setScreen(html) {
     token++;
     clearTimers();
+    stopGlide();
     busy = false;
     press = null;
     root.innerHTML = html;
@@ -232,6 +239,7 @@ export function mountSpiderView(root) {
 
   function paint(display = state) {
     size = measure(els.tableau);
+    shown = display;
     view = renderTableau(els.tableau, display, size, marks);
     renderDone(els.done, display.done);
     renderStock(els.stock, display.stock, marks.deal);
@@ -240,22 +248,54 @@ export function mountSpiderView(root) {
 
   // ---- moves ----
 
+  const stopGlide = () => { if (glide) glide.abort(); glide = null; };
+
+  // Moves glide (FLIP) from where the cards were on screen; dealt cards fly from the stock one
+  // by one. Completed runs then leave for the done pile. Undo stays instant.
   function doMove(move) {
     const prev = state;
+    const motion = !prefersReducedMotion();
+    const deal = move.type === 'deal';
+    const stockCard = els.stock.querySelector('.sc');
+    const before = !motion ? null : deal
+      ? new Map(prev.stock.slice(0, 10).map((c) => [c.id, stockCard.getBoundingClientRect()]))
+      : measureCards(elementsById(shown.columns, view.cards));
     const result = apply(prev, move);
     history = pushHistory(history, prev);
     state = result.state;
     message = '';
     marks = {};
     persist();
-    if (!result.completed.length) { paint(); return; }
-    if (prefersReducedMotion()) {
+    if (!motion) {
       paint();
-      buzz('tick');
+      if (result.completed.length) buzz('tick');
       if (isWon(state)) onWin();
       return;
     }
-    animateRuns(removalDisplay(prev, move, result));
+    const removal = result.completed.length ? removalDisplay(prev, move, result) : null;
+    const display = removal ? removal.state : state;
+    paint(display);
+    let cards = elementsById(display.columns, view.cards);
+    if (deal) {
+      cards = new Map(dealOrder(prev, display).map((id) => [id, cards.get(id)]));
+      cards.forEach((el) => el.classList.add('waiting')); // face down until it lands
+    }
+    busy = true;
+    glide = new AbortController();
+    const { signal } = glide;
+    const mine = token;
+    flip(before, cards, deal
+      ? { duration: DEAL_MS, stagger: DEAL_STEP_MS, signal,
+        onStart: (id, el) => el.classList.add('launched'),
+        onEach: (id, el) => { el.classList.remove('waiting', 'launched'); buzz('tick'); } }
+      : { duration: GLIDE_MS, signal }).then(() => {
+      if (!alive || mine !== token) return;
+      glide = null;
+      if (removal) { animateRuns(removal); return; }
+      busy = false;
+      if (signal.aborted) paint();
+      if (isWon(state)) onWin();
+    });
   }
 
   // Completed runs leave the column card by card (top card first) for the done pile.
@@ -471,6 +511,7 @@ export function mountSpiderView(root) {
       if (press.dragging) cancelDrag();
       else press = null;
     }
+    if (glide) { stopGlide(); return; } // the animation's last step paints with a fresh measure
     if (!busy) paint();
   }
   const resizeListener = () => {
@@ -503,6 +544,7 @@ export function mountSpiderView(root) {
       alive = false;
       token++;
       clearTimers();
+      stopGlide();
       globalThis.removeEventListener('resize', resizeListener);
     },
   };
