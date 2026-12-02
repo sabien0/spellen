@@ -286,10 +286,16 @@ export function mountPuzzleView(root, gameId) {
     el.addEventListener('click', (e) => { if (e.target === el) el.remove(); });
   }
 
+  // Resume a saved game; a save that cannot be restored or painted falls back to the picker.
   const restored = loadSaved(gameId);
-  const s = restored ? PuzzleSession.fromJSON(restored, engine) : null;
-  if (s) play(s);
-  else {
+  let resumed = false;
+  if (restored) {
+    try {
+      const s = PuzzleSession.fromJSON(restored, engine);
+      if (s) { play(s); resumed = true; }
+    } catch { /* corrupt save */ }
+  }
+  if (!resumed) {
     if (restored) remove(key);
     showPicker();
   }

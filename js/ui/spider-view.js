@@ -478,12 +478,18 @@ export function mountSpiderView(root) {
   const onResize = () => { if (state && els.tableau && !busy && !press && els.tableau.isConnected) paint(); };
   globalThis.addEventListener('resize', onResize);
 
+  // Resume a saved game; a save that cannot be restored or painted falls back to the picker.
   const saved = load(KEY, null);
-  const restored = restoreSaved(saved);
-  if (restored) {
-    level = restored.level;
-    play(restored.state, restored.history);
-  } else {
+  let resumed = false;
+  try {
+    const restored = restoreSaved(saved);
+    if (restored) {
+      level = restored.level;
+      play(restored.state, restored.history);
+      resumed = true;
+    }
+  } catch { /* corrupt save */ }
+  if (!resumed) {
     if (saved) remove(KEY);
     showPicker();
   }
