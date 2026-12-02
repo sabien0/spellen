@@ -266,10 +266,10 @@ function getWorker() {
   return worker;
 }
 
-export function requestPuzzle(game, level) {
+export function requestPuzzle(game, level, seed = newSeed()) {
   return new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject });
-    getWorker().postMessage({ id, game, level, seed: newSeed() });
+    getWorker().postMessage({ id, game, level, seed });
   });
 }

@@ -13,6 +13,7 @@ const APP_FILES = [
   './js/core/generate-worker.js',
   './js/core/grid.js',
   './js/core/history.js',
+  './js/core/progress.js',
   './js/core/rng.js',
   './js/core/session.js',
   './js/core/settings.js',
