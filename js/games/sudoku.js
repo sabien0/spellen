@@ -107,7 +107,12 @@ function singleText(s) {
 }
 
 // ---------- eliminations ----------
-// Each finder returns { technique, cells, text } after removing candidates, or null if nothing changed.
+// Each finder returns { technique, cells, say } after removing candidates, or null if nothing changed.
+// say(here) gives the Dutch sentence: here = the hint cell is one of the eliminated cells;
+// otherwise the sentence names where the candidates were removed.
+
+const groupName = (u) => `${UNITS[u].kind} ${UNITS[u].n + 1}`;
+const listDigits = (ds) => (ds.length === 2 ? `${ds[0]} en ${ds[1]}` : `${ds.slice(0, -1).join(', ')} en ${ds[ds.length - 1]}`);
 
 function eliminate(st, cells, mask) {
   const touched = [];
@@ -132,7 +137,8 @@ function pointing(st) {
         const touched = eliminate(st, targets, b);
         if (touched.length) {
           return { technique: 'pointing', cells: touched,
-            text: `In blok ${box + 1} moet de ${v} in ${word} ${UNITS[u].n + 1} staan, dus valt de ${v} hier af.` };
+            say: (here) => `In blok ${box + 1} moet de ${v} in ${word} ${UNITS[u].n + 1} staan, dus ${here
+              ? `valt de ${v} hier af` : `kan de ${v} elders in ${word} ${UNITS[u].n + 1} niet meer`}.` };
         }
       }
     }
@@ -152,7 +158,8 @@ function claiming(st) {
       const touched = eliminate(st, targets, b);
       if (touched.length) {
         return { technique: 'claiming', cells: touched,
-          text: `In blok ${box + 1} moet de ${v} in ${UNITS[u].kind} ${UNITS[u].n + 1} staan, dus valt de ${v} hier af.` };
+          say: (here) => `In blok ${box + 1} moet de ${v} in ${groupName(u)} staan, dus ${here
+            ? `valt de ${v} hier af` : `kan de ${v} elders in blok ${box + 1} niet meer`}.` };
       }
     }
   }
@@ -179,12 +186,12 @@ function nakedSubset(st, size, technique) {
     };
     const res = pick(0, [], 0);
     if (res) {
-      const ds = DIGITS[res.mask];
-      const group = groupPhrase(UNITS[u].kind);
-      const text = size === 2
-        ? `Twee vakjes in ${group} delen ${ds[0]} en ${ds[1]}, dus vallen die hier af.`
-        : `Drie vakjes in ${group} delen ${ds[0]}, ${ds[1]} en ${ds[2]}, dus vallen die hier af.`;
-      return { technique, cells: res.touched, text };
+      const ds = listDigits(DIGITS[res.mask]);
+      const count = size === 2 ? 'Twee' : 'Drie';
+      const say = (here) => (here
+        ? `${count} vakjes in ${groupPhrase(UNITS[u].kind)} delen ${ds}, dus vallen die hier af.`
+        : `${count} vakjes in ${groupName(u)} delen ${ds}, dus kunnen de ${ds} nergens anders in ${groupName(u)}.`);
+      return { technique, cells: res.touched, say };
     }
   }
   return null;
@@ -202,7 +209,8 @@ function hiddenPair(st) {
         const touched = eliminate(st, pos[x], ALL & ~keep);
         if (touched.length) {
           return { technique: 'hidden-pair', cells: touched,
-            text: `In ${groupPhrase(UNITS[u].kind)} kunnen de ${x} en de ${y} alleen in twee vakjes, dus vallen de andere cijfers daar af.` };
+            // The pair cells keep two candidates, so the hint cell is never one of them.
+            say: () => `In ${groupName(u)} kunnen de ${x} en de ${y} alleen in twee vakjes, dus vallen daar de andere cijfers af.` };
         }
       }
     }
@@ -234,7 +242,8 @@ function xWing(st) {
           const touched = eliminate(st, targets, b);
           if (touched.length) {
             return { technique: 'x-wing', cells: touched,
-              text: `In ${baseWord} ${A.k + 1} en ${B.k + 1} kan de ${v} alleen in ${coverWord} ${A.at[0] + 1} en ${A.at[1] + 1}, dus valt de ${v} hier af.` };
+              say: (here) => `In ${baseWord} ${A.k + 1} en ${B.k + 1} kan de ${v} alleen in ${coverWord} ${A.at[0] + 1} en ${A.at[1] + 1}, dus ${here
+                ? `valt de ${v} hier af` : `kan de ${v} elders in die twee ${coverWord === 'rij' ? 'rijen' : 'kolommen'} niet meer`}.` };
           }
         }
       }
@@ -302,7 +311,7 @@ function nextStep(puzzle, board) {
         cell: [Math.floor(s.i / 9), s.i % 9],
         value: s.v,
         technique,
-        reason: last ? `${last.text} ${singleText(s)}` : singleText(s),
+        reason: last ? `${last.say(last.cells.includes(s.i))} ${singleText(s)}` : singleText(s),
       };
     }
     const e = findElimination(st, puzzle.level);

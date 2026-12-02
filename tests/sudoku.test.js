@@ -139,7 +139,7 @@ test('nextStep on the naked-pair puzzle needs a level-2 technique and explains i
     board[r][c] = step.value;
   }
   assert.ok(['pointing', 'claiming', 'naked-pair'].includes(step.technique));
-  assert.match(step.reason, /^(In blok \d moet de \d in (rij|kolom) \d staan, dus valt de \d hier af\.|Twee vakjes in (deze rij|deze kolom|dit blok) delen \d en \d, dus vallen die hier af\.) (Dit vakje kan alleen nog een \d zijn\.|In (deze rij|deze kolom|dit blok) kan de \d alleen nog hier\.)$/);
+  assert.match(step.reason, /^(In blok \d moet de \d in (rij|kolom) \d staan, dus (valt de \d hier af|kan de \d elders in (rij|kolom|blok) \d niet meer)\.|Twee vakjes in (deze rij|deze kolom|dit blok) delen \d en \d, dus vallen die hier af\.|Twee vakjes in (rij|kolom|blok) \d delen \d en \d, dus kunnen de \d en \d nergens anders in (rij|kolom|blok) \d\.) (Dit vakje kan alleen nog een \d zijn\.|In (deze rij|deze kolom|dit blok) kan de \d alleen nog hier\.)$/);
   // At level 1 the same board yields no step.
   assert.equal(engine.nextStep({ ...p, level: 1 }, board), null);
 });
@@ -182,6 +182,30 @@ test('Dutch grammar: "dit blok" for blocks, "deze rij/kolom" for rows and column
     assert.ok(!reason.includes('deze blok'), reason);
     assert.ok(!/dit (rij|kolom)/.test(reason), reason);
   }
+});
+
+test('elimination hints only say "hier" when the eliminated cell is the hint cell', () => {
+  let elsewhere = 0, here = 0;
+  for (const level of [2, 3]) {
+    for (let seed = 1; seed <= 10; seed++) {
+      const p = engine.generate(level, mulberry32(seed));
+      const board = p.givens.map((row) => row.slice());
+      for (let step = engine.nextStep(p, board); step; step = engine.nextStep(p, board)) {
+        board[step.cell[0]][step.cell[1]] = step.value;
+        const [elim, single] = step.reason.split(/(?<=\.) /);
+        if (!single) continue; // a plain single, no elimination
+        if (single.startsWith('In ')) {
+          // Hidden single: the eliminations happened in other cells.
+          elsewhere++;
+          assert.ok(!/\bhier\b/.test(elim), step.reason);
+          assert.ok(!/\b(deze|dit)\b/.test(elim), step.reason);
+        } else {
+          here++;
+        }
+      }
+    }
+  }
+  assert.ok(elsewhere > 0 && here > 0, `elsewhere ${elsewhere}, here ${here}`);
 });
 
 test('nextStep does not throw on a board with a wrong value', () => {
