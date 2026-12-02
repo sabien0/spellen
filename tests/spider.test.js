@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deal } from '../js/games/spider/cards.js';
 import { legalMoves, apply, canDeal, isWon } from '../js/games/spider/rules.js';
-import { solve, newWinnableDeal, hint } from '../js/games/spider/solver.js';
+import { solve, newWinnableDeal, hint, positionKey } from '../js/games/spider/solver.js';
 import { mulberry32 } from '../js/core/rng.js';
 
 let nextId = 1000;
@@ -168,3 +168,28 @@ test('hint: zonder oplossing een heuristische zet, maar geen terugzet', () => {
   // Enige zet schuift 9h van de ene 10 naar de andere: die zet is terug te draaien, dus null.
   assert.equal(hint(state(['10s 9h', '10r', ...filler])), null);
 });
+
+test('positionKey: exacte stand, kolomvolgorde en open/dicht tellen mee', () => {
+  const a = state(['5s', '9h']);
+  assert.equal(positionKey(a), positionKey(state(['5s', '9h'])));
+  assert.notEqual(positionKey(a), positionKey(state(['9h', '5s'])));
+  assert.notEqual(positionKey(a), positionKey(state(['_5s', '9h'])));
+  assert.notEqual(positionKey(a), positionKey(state(['5s', '9h'], { stock: ['1s'] })));
+});
+
+for (const [suits, seed] of [[2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6], [4, 4]]) {
+  test(`hints volgen (${suits} kleuren, seed ${seed}) herhaalt nooit een stand`, () => {
+    let s = deal(suits, mulberry32(seed));
+    const seen = [positionKey(s)];
+    for (let step = 0; step < 150 && !isWon(s); step++) {
+      const h = hint(s, { seen });
+      if (!h) break;
+      const legal = legalMoves(s);
+      assert.ok(legal.some((l) => (l.type === 'deal' ? h.type === 'deal' : isMove(h, l.from, l.index, l.to))));
+      s = apply(s, h).state;
+      const k = positionKey(s);
+      assert.ok(!seen.includes(k), `stand herhaald na ${step + 1} hints: ${JSON.stringify(h)}`);
+      seen.push(k);
+    }
+  });
+}

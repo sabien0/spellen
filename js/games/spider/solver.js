@@ -30,7 +30,9 @@ function runStartOf(p, c) {
   return i;
 }
 
-// Position key; the order of the columns does not matter, so it is sorted away.
+// Solver position key; the order of the columns does not matter to the solver, so it is
+// sorted away (two positions that differ only in column order count as one). This is
+// not the exact `positionKey` used for game history.
 // Each column part is prefixed with its face-down count and length (outside the code range).
 function key(p) {
   const parts = new Array(N);
@@ -265,14 +267,16 @@ class Heap {
   get size() { return this.items.length; }
 }
 
-function search(root, nodeLimit) {
+// `excluded`: solver keys of positions the search must never enter.
+function search(root, nodeLimit, excluded = null) {
   let total = root.stock.length - root.stockPos;
   for (let c = 0; c < N; c++) total += root.cols[c].length;
   const parent = [-1];
   const move = [null];
   const score = [evaluate(root, total)];
   const bufs = [encode(root)];
-  const seen = new Set([key(root)]);
+  const seen = new Set(excluded);
+  seen.add(key(root));
   const heap = new Heap(score);
   heap.push(0);
 
@@ -322,14 +326,56 @@ export function newWinnableDeal(suits, rng, { nodeLimit = 200000, maxTries = 30 
   throw new Error(`Geen winbaar spel gevonden na ${maxTries} pogingen.`);
 }
 
+// Exact position key for a public state: stock size, then every column in order with
+// each card's suit, rank and face-up state (one character per card, '/' between columns).
+// Unlike the solver's own key, column order is kept.
+export function positionKey(state) {
+  return state.stock.length + '|' + state.columns
+    .map((column) => String.fromCharCode(...column.map((k) => 48 + k.suit * 16 + k.rank + (k.up ? 64 : 0))))
+    .join('/');
+}
+
+// Solver key of a position given by `positionKey`, as reached from the internal
+// position `p` (same stock), or null when it cannot be reached from `p` (other stock size).
+function solverKeyOf(positionKeyString, p) {
+  const bar = positionKeyString.indexOf('|'); // card characters may include '|' too
+  const stockSize = positionKeyString.slice(0, bar);
+  const columns = positionKeyString.slice(bar + 1);
+  if (Number(stockSize) !== p.stock.length - p.stockPos) return null;
+  const parts = columns.split('/');
+  const q = { cols: [], down: [], stock: p.stock, stockPos: p.stockPos };
+  for (let c = 0; c < N; c++) {
+    const codes = [...(parts[c] || '')].map((ch) => ch.charCodeAt(0) - 48);
+    let last = -1;
+    codes.forEach((code, i) => { if (code < 64) last = i; });
+    q.cols.push(codes.map((code) => code & 63));
+    q.down.push(last + 1);
+  }
+  return key(q);
+}
+
 // First move of a short solver search; otherwise the best heuristic move that cannot
 // simply be undone (dealing comes before moves that only rearrange); null when there is
-// nothing useful left to do.
-export function hint(state) {
+// nothing useful left to do. `seen`: positionKeys of earlier positions in this game; a
+// hint never leads back to one of them (nor to the current position), and the search
+// does not plan through them.
+export function hint(state, { seen = [] } = {}) {
   const p = toInternal(state);
-  const { solved, path } = search(p, HINT_NODE_LIMIT);
+  const excluded = new Set();
+  for (const k of seen) {
+    const solverKey = solverKeyOf(k, p);
+    if (solverKey !== null) excluded.add(solverKey);
+  }
+  excluded.add(key(p));
+  const { solved, path } = search(p, HINT_NODE_LIMIT, excluded);
   if (solved && path.length) return publicMove(path[0]);
-  const moves = candidateMoves(p).filter((m) => m.type === 'deal' || !m.lateral);
+  const leadsBack = (m) => {
+    const u = doMove(p, m);
+    const k = key(p);
+    undoMove(p, m, u);
+    return excluded.has(k);
+  };
+  const moves = candidateMoves(p).filter((m) => (m.type === 'deal' || !m.lateral) && !leadsBack(m));
   const best = moves.find((m) => m.type === 'deal' || m.score > 0) || moves[0];
   return best ? publicMove(best) : null;
 }
