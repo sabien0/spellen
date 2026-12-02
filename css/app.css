@@ -8,6 +8,8 @@
   --accent-fill: #FFC2D6;
   --ok: #FFD9A8;
   --error: #C62828;
+  --block: #5A2338;
+  --block-text: #FFF0F4;
   color-scheme: light;
 }
 
@@ -19,11 +21,14 @@
   --accent-fill: #7A2E4E;
   --ok: #6A4526;
   --error: #FF6B6B;
+  --block: #1C0E15;
+  --block-text: #FBE3EC;
   color-scheme: dark;
 }
 
 :root {
   --line: color-mix(in srgb, var(--text) 14%, transparent);
+  --frame: color-mix(in srgb, var(--text) 72%, transparent);
   --muted: color-mix(in srgb, var(--text) 62%, transparent);
   --radius: 12px;
   --tap: 44px;
@@ -290,7 +295,237 @@ button:focus-visible,
   100% { background-color: transparent; }
 }
 
+/* Puzzelscherm */
+.puzzle {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.puzzle .topbar { margin-bottom: 0; }
+
+.title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.topbar .title h1 { flex: none; }
+.title .level { font-size: 0.875rem; color: var(--muted); }
+
+.text-btn {
+  flex: none;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 0.9375rem;
+}
+
+.text-btn:active { background: var(--accent-fill); }
+
+.board-wrap { display: flex; justify-content: center; }
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  grid-template-rows: repeat(var(--rows), 1fr);
+  width: min(100%, calc(100dvh - 300px));
+  container-type: inline-size;
+  background: var(--surface);
+  border: 2px solid var(--frame);
+  border-radius: 6px;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cell {
+  --size: calc(100cqw / var(--cols));
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-size: calc(var(--size) * 0.56);
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cell.end-c { border-right: 0; }
+.cell.end-r { border-bottom: 0; }
+.cell.edge-r { border-right: 2px solid var(--frame); }
+.cell.edge-b { border-bottom: 2px solid var(--frame); }
+
+/* "klopt"-laag onder de inhoud; .lit laat hem kort opgloeien */
+.cell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--ok);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cell.lit { animation: none; }
+.cell.lit::before { animation: cell-lit 0.7s ease-out; }
+
+@keyframes cell-lit {
+  0% { opacity: 0; }
+  30% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.cell .v { position: relative; }
+.cell.given { font-weight: 700; color: var(--text); }
+.cell.filled { color: var(--accent); }
+.cell.same { background: color-mix(in srgb, var(--accent-fill) 45%, var(--surface)); }
+.cell.selected { background: var(--accent-fill); box-shadow: inset 0 0 0 2px var(--accent); }
+.cell.hint { outline: 2px dashed var(--accent); outline-offset: -5px; }
+.cell.wrong { color: var(--error); box-shadow: inset 0 0 0 2px var(--error); }
+
+.pm {
+  position: absolute;
+  inset: 1px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  font-size: calc(var(--size) * 0.26);
+  font-weight: normal;
+  color: var(--muted);
+}
+
+.pm span { display: flex; align-items: center; justify-content: center; }
+
+/* Kakuro: dichte vakjes en somvakjes */
+.cell.block {
+  background: var(--block);
+  color: var(--block-text);
+  cursor: default;
+}
+
+.cell.clue {
+  background-image: linear-gradient(to top right,
+    transparent calc(50% - 0.75px),
+    color-mix(in srgb, var(--block-text) 55%, transparent) calc(50% - 0.75px),
+    color-mix(in srgb, var(--block-text) 55%, transparent) calc(50% + 0.75px),
+    transparent calc(50% + 0.75px));
+}
+
+.sum {
+  position: absolute;
+  font-size: calc(var(--size) * 0.3);
+  font-weight: 600;
+}
+
+.sum-down { left: 9%; bottom: 6%; }
+.sum-across { right: 9%; top: 6%; }
+
+.hint-line {
+  min-height: 2.8em;
+  margin: 0;
+  text-align: center;
+  font-size: 0.9375rem;
+}
+
+.tools { display: flex; gap: 6px; }
+
+.tool {
+  flex: 1 1 auto;
+  min-height: var(--tap);
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.tool:active,
+.tool[aria-pressed="true"] {
+  background: var(--accent-fill);
+  border-color: var(--accent);
+}
+
+.numbers { display: flex; gap: 4px; }
+
+.num {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 52px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 1.5rem;
+}
+
+.num:active { background: var(--accent-fill); }
+.numbers.pencil .num { font-size: 1.0625rem; border-style: dashed; border-color: var(--accent); }
+
+/* Bevestiging en afsluiter */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px);
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  animation: fade-in 0.25s ease-out;
+}
+
+.overlay.center { align-items: center; }
+
+.panel {
+  width: 100%;
+  max-width: 420px;
+  padding: 20px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.panel h2 {
+  margin: 4px 0 18px;
+  font-family: var(--serif);
+  font-weight: normal;
+  font-size: 1.75rem;
+}
+
+.panel p { margin: 0 0 16px; }
+.panel-actions { display: flex; gap: 10px; }
+
+.panel-actions button {
+  flex: 1;
+  min-height: 48px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.panel-actions .primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dots span { animation: none; opacity: 0.6; }
   .switch::before, .switch::after { transition: none; }
+  .overlay { animation: none; }
 }
