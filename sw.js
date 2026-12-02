@@ -1,5 +1,5 @@
 // Bump VERSION when any app file changes so installed copies refresh.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `spellen-${VERSION}`;
 
 // Keep in sync with the files in the repo; tests/pwa.test.js checks this.
