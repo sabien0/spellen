@@ -144,7 +144,7 @@ function uniqueLine(st) {
       if (!match) continue;
       const k = empties[0];
       return { i: cells[k], v: 1 - vals[other[k]], technique: 'unique-line',
-        reason: `Anders wordt deze ${kind} gelijk aan ${kind} ${lines[b].n + 1}.` };
+        reason: `Hier komt een ${1 - vals[other[k]]}, anders wordt deze ${kind} gelijk aan ${kind} ${lines[b].n + 1}.` };
     }
   }
   return null;

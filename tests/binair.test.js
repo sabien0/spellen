@@ -136,7 +136,7 @@ test('nextStep unique-line only from level 3', () => {
   assert.deepEqual(step.cell, [3, 3]);
   assert.equal(step.value, 1);
   assert.equal(step.technique, 'unique-line');
-  assert.equal(step.reason, 'Anders wordt deze rij gelijk aan rij 1.');
+  assert.equal(step.reason, 'Hier komt een 1, anders wordt deze rij gelijk aan rij 1.');
 });
 
 test('nextStep returns null on a full board', () => {
