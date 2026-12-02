@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cardLabel, cardHtml, columnTops } from '../js/ui/spider-render.js';
-import { bestMove, pushHistory, removalDisplay, restoreSaved, HISTORY_CAP } from '../js/ui/spider-view.js';
+import { bestMove, canDrop, pushHistory, removalDisplay, restoreSaved, HISTORY_CAP } from '../js/ui/spider-view.js';
 import { apply } from '../js/games/spider/rules.js';
 import { deal } from '../js/games/spider/cards.js';
 import { mulberry32 } from '../js/core/rng.js';
@@ -121,4 +121,18 @@ test('restoreSaved accepts a valid save and rejects broken ones', () => {
   assert.equal(restoreSaved({ level: 4, state: s, history: [] }), null);
   assert.equal(restoreSaved({ level: 1, state: { columns: [] }, history: [] }), null);
   assert.deepEqual(restoreSaved({ level: 1, state: s }).history, []);
+});
+
+test('canDrop: only a movable run onto a fitting column; stale indexes never throw', () => {
+  const s = state(['_2s 9s 7h', '8s', '10s 9s', '']);
+  assert.equal(canDrop(s, 0, 2, 1), true); // 7h on 8s
+  assert.equal(canDrop(s, 0, 2, 3), true); // 7h on an empty column
+  assert.equal(canDrop(s, 0, 2, 2), false); // 7h on 9s
+  assert.equal(canDrop(s, 0, 2, 0), false); // same column
+  assert.equal(canDrop(s, 0, 1, 3), false); // 9s 7h is no run
+  assert.equal(canDrop(s, 0, 0, 3), false); // face down
+  // Indexes from a press that started before the state changed (second finger).
+  assert.equal(canDrop(s, 0, 3, 1), false);
+  assert.equal(canDrop(s, 3, 0, 1), false);
+  assert.equal(canDrop(s, 0, -1, 1), false);
 });

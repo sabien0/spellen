@@ -35,6 +35,14 @@ function canPlace(state, from, index, to) {
   return !top || (top.up && top.rank === state.columns[from][index].rank + 1);
 }
 
+// Whether the run starting at columns[from][index] may be dropped on column `to`.
+// Safe for stale indexes (a press that began before the state changed).
+export function canDrop(state, from, index, to) {
+  const source = state.columns[from];
+  if (!source || !state.columns[to] || index < runStart(source) || index >= source.length) return false;
+  return canPlace(state, from, index, to);
+}
+
 // Lexicographic comparison of two equally long number arrays.
 function compareScores(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
@@ -201,7 +209,7 @@ export function mountSpiderView(root) {
     els.tableau.addEventListener('pointerdown', onPointerDown);
     els.tableau.addEventListener('pointermove', onPointerMove);
     els.tableau.addEventListener('pointerup', onPointerUp);
-    els.tableau.addEventListener('pointercancel', () => cancelDrag());
+    els.tableau.addEventListener('pointercancel', (e) => { if (press && e.pointerId === press.id) cancelDrag(); });
     paint();
     if (isWon(state)) onWin();
   }
@@ -274,7 +282,7 @@ export function mountSpiderView(root) {
   }
 
   function onDeal() {
-    if (busy || !state) return;
+    if (busy || press || !state) return;
     const check = canDeal(state);
     if (!check.ok) {
       message = check.reason;
@@ -286,7 +294,7 @@ export function mountSpiderView(root) {
   }
 
   function onUndo() {
-    if (busy || !history.length) return;
+    if (busy || press || !history.length) return;
     state = history[history.length - 1];
     history = history.slice(0, -1);
     message = '';
@@ -296,7 +304,7 @@ export function mountSpiderView(root) {
   }
 
   function onHint() {
-    if (busy) return;
+    if (busy || press) return;
     const move = hint(state, { seen: history.map(positionKey) });
     message = '';
     if (!move) {
@@ -350,13 +358,14 @@ export function mountSpiderView(root) {
     if (!press || e.pointerId !== press.id) return;
     const p = press;
     if (p.dragging) {
+      const cards = dragged();
+      press = null;
       const target = hitTest(e);
-      if (target && canPlace(state, p.col, p.index, target.col)) {
-        press = null;
+      if (target && canDrop(state, p.col, p.index, target.col)) {
         doMove({ type: 'move', from: p.col, index: p.index, to: target.col });
         return;
       }
-      cancelDrag();
+      snapBack(cards);
       return;
     }
     press = null;
@@ -366,10 +375,14 @@ export function mountSpiderView(root) {
     else flash(view.cards[p.col].slice(p.index), 'shake');
   }
 
-  // Snap the dragged cards back.
   function cancelDrag() {
     const cards = dragged();
     press = null;
+    snapBack(cards);
+  }
+
+  // Snap the dragged cards back.
+  function snapBack(cards) {
     cards.forEach((el) => {
       el.classList.remove('dragging');
       el.classList.add('snap');
@@ -410,7 +423,7 @@ export function mountSpiderView(root) {
   }
 
   function onNewGame() {
-    if (busy) return;
+    if (busy || press) return;
     const stop = () => { remove(KEY); showPicker(); };
     if (!history.length) { stop(); return; }
     if (root.querySelector('.overlay')) return;
