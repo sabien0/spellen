@@ -1,10 +1,12 @@
-// Spider play screen: tableau, done piles, stock, Ongedaan / Hint / Nieuw spel,
+// Spider play screen: tableau, done piles, stock, Ongedaan / Hint / Redden / Nieuw spel,
 // tap and drag moves, the card-by-card completion animation and the finish card.
 import { requestPuzzle } from '../core/session.js';
+import { requestRescue } from '../core/rescue-request.js';
 import { buzz, flash } from '../core/feedback.js';
 import { load, save, remove } from '../core/storage.js';
 import { apply, canDeal, isWon, runStart } from '../games/spider/rules.js';
 import { hint, positionKey } from '../games/spider/solver.js';
+import { levelDeal } from '../games/spider/level-deal.js';
 import { findGame } from '../games/registry.js';
 import { levelSeed, markSolved } from '../core/progress.js';
 import { icon } from './icons.js';
@@ -17,9 +19,13 @@ import { dealOrder, elementsById, flip, measure as measureCards } from './spider
 
 export { encodeSave, restoreSaved };
 export const HISTORY_CAP = 500;
-export const NO_HINT = 'Geen zinvolle zet meer. Gebruik Ongedaan.';
+export const NO_HINT = 'Geen zinvolle zet meer. Gebruik Ongedaan of Redden.';
 const KEY = 'spel:spider';
 const CONFIRM_NEW = 'Dit spel stoppen en een nieuw spel beginnen?';
+const RESCUE_FINE = 'Dit spel is nog te winnen. Hint wijst de weg.';
+const RESCUE_DONE = 'Vanaf hier is het te winnen. Hint wijst de weg.';
+const RESCUE_NONE = 'Geen weg naar winst gevonden. Ga met Ongedaan verder terug.';
+const RESCUE_ERROR = 'Er ging iets mis bij het zoeken.';
 const GEN_ERROR = 'Er ging iets mis bij het schudden van de kaarten.';
 const LOADING = `
   <div class="loading" role="status">
@@ -76,6 +82,30 @@ export function bestMove(state, from, index) {
   return best;
 }
 
+// The move of the hint on screen when one of its highlighted cards is tapped (the cards to
+// move, or the top card they go to), else null.
+export function hintedMove(marks, columns, col, index) {
+  if (!marks.source) return null;
+  const [from, first] = marks.source;
+  const onSource = col === from && index >= first;
+  const onTarget = col === marks.target && index === columns[col].length - 1;
+  return onSource || onTarget ? { type: 'move', from, index: first, to: marks.target } : null;
+}
+
+// The winning moves from `state` by position, so Hint can follow them.
+export function planMoves(state, path) {
+  const plan = new Map();
+  for (const move of path) {
+    plan.set(positionKey(state), move);
+    state = apply(state, move).state;
+  }
+  return plan;
+}
+
+export function rescueQuestion(steps) {
+  return `${steps === 1 ? '1 zet' : `${steps} zetten`} teruggaan? Vanaf daar is dit spel nog te winnen.`;
+}
+
 export function pushHistory(history, state) {
   const next = [...history, state];
   return next.length > HISTORY_CAP ? next.slice(next.length - HISTORY_CAP) : next;
@@ -120,6 +150,8 @@ export function mountSpiderView(root) {
   let glide = null; // AbortController of a running move or deal animation
   let size = null;
   let press = null; // pointer state
+  let plan = new Map(); // winning moves found by Redden
+  let stopRescue = null; // stops a running rescue search
 
   const later = (fn, ms) => {
     const t = setTimeout(() => { timers.delete(t); if (alive) fn(); }, ms);
@@ -144,6 +176,7 @@ export function mountSpiderView(root) {
     token++;
     clearTimers();
     stopGlide();
+    cancelRescue();
     busy = false;
     press = null;
     root.innerHTML = html;
@@ -181,14 +214,16 @@ export function mountSpiderView(root) {
     }
     const go = () => { remove(KEY); start(lvl, nr); };
     if (!saved || !saved.history.length) go();
-    else confirmNew(go);
+    else confirm(CONFIRM_NEW, go);
   }
 
   function start(lvl, nr) {
     state = null;
     setScreen(`${header(false)}${LOADING}`);
     const mine = token;
-    requestPuzzle('spider', lvl, levelSeed('spider', lvl, nr)).then((dealt) => {
+    const fixed = levelDeal(lvl, nr);
+    const dealing = fixed ? Promise.resolve(fixed) : requestPuzzle('spider', lvl, levelSeed('spider', lvl, nr));
+    dealing.then((dealt) => {
       if (!alive || mine !== token) return;
       level = lvl;
       levelNr = nr;
@@ -205,6 +240,7 @@ export function mountSpiderView(root) {
   function play(s, h) {
     state = s;
     history = h;
+    plan = new Map();
     message = '';
     marks = {};
     setScreen(`
@@ -216,6 +252,7 @@ export function mountSpiderView(root) {
           <div class="done-piles" aria-label="Afgelegde reeksen"></div>
           <button class="tool" type="button" data-act="undo">Ongedaan</button>
           <button class="tool" type="button" data-act="hint">Hint</button>
+          <button class="tool" type="button" data-act="rescue">Redden</button>
           <button class="stock" type="button"></button>
         </div>
       </div>`);
@@ -228,6 +265,7 @@ export function mountSpiderView(root) {
     root.querySelector('[data-new]').addEventListener('click', onNewGame);
     root.querySelector('[data-act="undo"]').addEventListener('click', onUndo);
     root.querySelector('[data-act="hint"]').addEventListener('click', onHint);
+    root.querySelector('[data-act="rescue"]').addEventListener('click', onRescue);
     els.stock.addEventListener('click', onDeal);
     els.tableau.addEventListener('pointerdown', onPointerDown);
     els.tableau.addEventListener('pointermove', onPointerMove);
@@ -361,7 +399,7 @@ export function mountSpiderView(root) {
 
   function onHint() {
     if (busy || press) return;
-    const move = hint(state, { seen: history.map(positionKey) });
+    const move = plan.get(positionKey(state)) || hint(state, { seen: history.map(positionKey) });
     message = '';
     if (!move) {
       message = NO_HINT;
@@ -369,6 +407,46 @@ export function mountSpiderView(root) {
     } else if (move.type === 'deal') marks = { deal: true };
     else marks = { source: [move.from, move.index], target: move.to };
     paint();
+  }
+
+  // ---- rescue: back to the latest position that can still be won ----
+
+  const cancelRescue = () => { if (stopRescue) stopRescue(); stopRescue = null; };
+
+  function onRescue() {
+    if (busy || press || !state) return;
+    busy = true;
+    marks = {};
+    const el = overlay(`
+      <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      <p role="status">Zoeken naar een weg naar winst…</p>
+      <div class="panel-actions"><button type="button" data-stop>Annuleren</button></div>`, true);
+    const close = (text) => {
+      cancelRescue();
+      el.remove();
+      busy = false;
+      message = text;
+      paint();
+    };
+    el.querySelector('[data-stop]').addEventListener('click', () => close(''));
+    stopRescue = requestRescue([...history, state], (result) => {
+      if (!result) { close(RESCUE_NONE); return; }
+      const steps = history.length - result.index;
+      if (!steps) {
+        plan = planMoves(state, result.path);
+        close(RESCUE_FINE);
+        return;
+      }
+      close('');
+      confirm(rescueQuestion(steps), () => {
+        state = history[result.index];
+        history = history.slice(0, result.index);
+        plan = planMoves(state, result.path);
+        message = RESCUE_DONE;
+        persist();
+        paint();
+      });
+    }, () => close(RESCUE_ERROR));
   }
 
   // ---- pointer input: tap = best move, drag = move to the column under the finger ----
@@ -425,10 +503,10 @@ export function mountSpiderView(root) {
       return;
     }
     press = null;
-    if (p.dead || p.index < 0) return;
-    const move = bestMove(state, p.col, p.index);
+    if (p.dead) return;
+    const move = hintedMove(marks, state.columns, p.col, p.index) || bestMove(state, p.col, p.index);
     if (move) doMove(move);
-    else flash(view.cards[p.col].slice(p.index), 'shake');
+    else if (p.index >= 0) flash(view.cards[p.col].slice(p.index), 'shake');
   }
 
   function cancelDrag() {
@@ -486,15 +564,15 @@ export function mountSpiderView(root) {
     showPicker();
   }
 
-  function confirmNew(stop) {
+  function confirm(question, onYes) {
     if (root.querySelector('.overlay')) return;
     const el = overlay(`
-      <p>${CONFIRM_NEW}</p>
+      <p>${question}</p>
       <div class="panel-actions">
         <button class="primary" type="button" data-yes>Ja</button>
         <button type="button" data-no>Nee</button>
       </div>`, false);
-    el.querySelector('[data-yes]').addEventListener('click', stop);
+    el.querySelector('[data-yes]').addEventListener('click', () => { el.remove(); onYes(); });
     el.querySelector('[data-no]').addEventListener('click', () => el.remove());
     el.addEventListener('click', (ev) => { if (ev.target === el) el.remove(); });
   }
@@ -545,6 +623,7 @@ export function mountSpiderView(root) {
       token++;
       clearTimers();
       stopGlide();
+      cancelRescue();
       globalThis.removeEventListener('resize', resizeListener);
     },
   };

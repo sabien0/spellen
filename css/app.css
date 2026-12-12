@@ -666,7 +666,8 @@ button:focus-visible,
 .done-piles {
   flex: none;
   display: flex;
-  width: calc(var(--cw) + 70px);
+  --fan: 5px; /* eight piles next to three buttons and the stock */
+  width: calc(var(--cw) + 7 * var(--fan));
   height: var(--ch);
 }
 
@@ -674,7 +675,7 @@ button:focus-visible,
   position: relative;
   flex: none;
   width: var(--cw);
-  margin-right: calc(10px - var(--cw));
+  margin-right: calc(var(--fan) - var(--cw));
 }
 
 .done-piles .sc:last-child { margin-right: 0; }
@@ -685,7 +686,7 @@ button:focus-visible,
   70% { transform: translateY(2px); }
 }
 
-.spider-bar .tool { flex: 1 1 0; min-width: 0; }
+.spider-bar .tool { flex: 1 1 auto; min-width: 0; padding: 0 4px; }
 
 .stock {
   position: relative;
@@ -757,7 +758,7 @@ button:focus-visible,
   .spider-bar .done-piles .sc { margin-right: calc(var(--fan) - var(--cw)); }
   .spider-bar .done-piles .sc:last-child { margin-right: 0; }
   .spider-bar .stock { order: 2; }
-  .spider-bar .tool { order: 3; flex: 1 1 calc(50% - 3px); }
+  .spider-bar .tool { order: 3; flex: 1 1 calc(50% - 3px); padding: 0 6px; }
 }
 
 /* Puzzels liggend: het bord krijgt de volle hoogte links, kop, regel, knoppen en cijfers staan rechts.
@@ -844,6 +845,7 @@ button:focus-visible,
 }
 
 .panel p { margin: 0 0 16px; }
+.panel .dots { justify-content: center; margin: 4px 0 14px; }
 .panel-actions { display: flex; gap: 10px; }
 
 .panel-actions button {

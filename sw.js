@@ -1,5 +1,5 @@
 // Bump VERSION when any app file changes so installed copies refresh.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = `spellen-${VERSION}`;
 
 // Keep in sync with the files in the repo; tests/pwa.test.js checks this.
@@ -14,6 +14,8 @@ const APP_FILES = [
   './js/core/grid.js',
   './js/core/history.js',
   './js/core/progress.js',
+  './js/core/rescue-request.js',
+  './js/core/rescue-worker.js',
   './js/core/rng.js',
   './js/core/session.js',
   './js/core/settings.js',
@@ -22,6 +24,9 @@ const APP_FILES = [
   './js/games/kakuro.js',
   './js/games/registry.js',
   './js/games/spider/cards.js',
+  './js/games/spider/level-deal.js',
+  './js/games/spider/level-seeds.js',
+  './js/games/spider/rescue.js',
   './js/games/spider/rules.js',
   './js/games/spider/solver.js',
   './js/games/sudoku.js',

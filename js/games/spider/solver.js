@@ -379,3 +379,6 @@ export function hint(state, { seen = [] } = {}) {
   const best = moves.find((m) => m.type === 'deal' || m.score > 0) || moves[0];
   return best ? publicMove(best) : null;
 }
+
+// For tools/rank-spider-levels.mjs (the simulated player that only sees open cards).
+export const internals = { toInternal, key, doMove, undoMove, candidateMoves, evaluate, isWonInternal };
