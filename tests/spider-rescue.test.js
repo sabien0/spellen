@@ -34,6 +34,17 @@ test('findRescue: tijd op geeft de beste stand tot dan toe', () => {
   assert.deepEqual(result.path, [result.index]);
 });
 
+test('findRescue: een trage eerste fase gaat niet ten koste van het verfijnen', () => {
+  let t = 0;
+  const solver = (p) => { t += 1000; return p <= 55 ? [p] : null; };
+  const first = findRescue(range(100), { solver, budget: 0, now: () => t });
+  const firstPhase = t;
+  t = 0;
+  const refined = findRescue(range(100), { solver, budget: firstPhase, now: () => t });
+  assert.ok(t > firstPhase);
+  assert.ok(refined.index > first.index && refined.index <= 55);
+});
+
 test('findRescue: geen winst te vinden of geen standen geeft null', () => {
   assert.equal(findRescue(range(20), { solver: fake(() => false) }), null);
   assert.equal(findRescue([], { solver: fake(() => true) }), null);

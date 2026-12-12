@@ -4,7 +4,7 @@ import { positionKey, solve } from './solver.js';
 
 const NODE_LIMIT = 50000;
 const START_NODE_LIMIT = 200000; // the first position gets a longer search: it is the last resort
-const BUDGET_MS = 12000;
+const BUDGET_MS = 20000;
 
 // `positions`: the game so far, oldest first, the current position last.
 // Returns { index, path } (path: the winning moves from positions[index]) or null.
@@ -14,7 +14,6 @@ const BUDGET_MS = 12000;
 export function findRescue(positions, { solver = solve, budget = BUDGET_MS, now = Date.now } = {}) {
   const last = positions.length - 1;
   if (last < 0) return null;
-  const deadline = now() + budget;
   const tried = new Set();
   let index = last;
   let path = null;
@@ -28,6 +27,8 @@ export function findRescue(positions, { solver = solve, budget = BUDGET_MS, now 
     if (i === 0) return null;
     i = Math.max(0, i - stride);
   }
+  // Counted from here: on a slow phone the first win alone can take longer than the budget.
+  const deadline = now() + budget;
   for (let stride = (last - index) >> 1 || 1; index < last; stride >>= 1) {
     for (let i = index + stride; i <= last; i += stride) {
       if (tried.has(i)) continue;
