@@ -1,4 +1,4 @@
-// Spider save format: { level, levelNr?, state, history } with every card as one integer.
+// Spider save format: { level, levelNr?, route?, state, history } with every card as one integer.
 import { savedLevelNr } from './levels.js';
 
 // Saved form: every card is one integer, id * 2 + (face up ? 1 : 0). The id fixes rank
@@ -10,10 +10,15 @@ function encodeState(s) {
   return { suits: s.suits, columns: s.columns.map((c) => c.map(encodeCard)), stock: s.stock.map(encodeCard), done: s.done.slice() };
 }
 
+const encodeMove = (m) => (m.type === 'deal' ? 0 : [m.from, m.index, m.to]);
+const decodeMove = (m) => (Array.isArray(m) ? { type: 'move', from: m[0], index: m[1], to: m[2] } : { type: 'deal' });
+
 // levelNr is optional: games started before numbered levels have none.
-export function encodeSave(level, state, history, levelNr) {
+// route ({ start, moves }) is the winning path found by Redden, if any.
+export function encodeSave(level, state, history, levelNr, route) {
   const out = { level, state: encodeState(state), history: history.map(encodeState) };
   if (levelNr !== undefined && levelNr !== null) out.levelNr = levelNr;
+  if (route) out.route = { start: encodeState(route.start), moves: route.moves.map(encodeMove) };
   return out;
 }
 
@@ -49,5 +54,10 @@ export function restoreSaved(saved) {
   if (!state) return null;
   const history = Array.isArray(saved.history) ? saved.history.map(decodeState) : [];
   if (history.includes(null)) return null;
-  return levelNr === undefined ? { level: saved.level, state, history } : { level: saved.level, levelNr, state, history };
+  const out = { level: saved.level, state, history };
+  if (levelNr !== undefined) out.levelNr = levelNr;
+  // A damaged route never costs the game; the screen checks that its moves are legal.
+  const start = decodeState(saved.route?.start);
+  if (start && Array.isArray(saved.route.moves)) out.route = { start, moves: saved.route.moves.map(decodeMove) };
+  return out;
 }

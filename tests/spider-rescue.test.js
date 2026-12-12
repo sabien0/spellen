@@ -4,29 +4,39 @@ import { mulberry32 } from '../js/core/rng.js';
 import { deal } from '../js/games/spider/cards.js';
 import { apply, isWon, legalMoves } from '../js/games/spider/rules.js';
 import { positionKey, solve } from '../js/games/spider/solver.js';
-import { findRescue } from '../js/games/spider/rescue.js';
+import { findRescue, planMoves } from '../js/games/spider/rescue.js';
 import { levelDeal } from '../js/games/spider/level-deal.js';
 import { LEVEL_SEEDS } from '../js/games/spider/level-seeds.js';
-import { hintedMove, planMoves, rescueQuestion } from '../js/ui/spider-view.js';
+import { encodeSave, hintedMove, rescueQuestion, restoreSaved } from '../js/ui/spider-view.js';
 
-// Fake solver: positions are numbers, winnable up to and including `limit`.
-const fake = (limit, calls = []) => (p) => { calls.push(p); return p <= limit ? [`win${p}`] : null; };
+// Fake solver: positions are numbers; `wins(p)` says whether a win is found there.
+const fake = (wins, calls = []) => (p) => { calls.push(p); return wins(p) ? [`win${p}`] : null; };
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 
-test('findRescue: vindt precies de laatste winbare stand', () => {
+test('findRescue: vindt de laatste stand met winst, ook als de oplosser er een paar mist', () => {
   for (const n of [1, 2, 3, 10, 137]) {
     for (let limit = 0; limit < n; limit++) {
-      const calls = [];
-      assert.deepEqual(findRescue(range(n), fake(limit, calls)), { index: limit, path: [`win${limit}`] });
-      assert.equal(new Set(calls).size, calls.length, 'geen stand dubbel doorzocht');
-      assert.ok(calls.length <= 2 * Math.ceil(Math.log2(n + 1)) + 2);
+      for (const misses of [() => false, (p) => p % 3 === 1, (p) => p > 0 && p < limit]) {
+        const calls = [];
+        const wins = (p) => p <= limit && !misses(p);
+        const expected = range(n).filter(wins).at(-1);
+        assert.deepEqual(findRescue(range(n), { solver: fake(wins, calls) }), { index: expected, path: [`win${expected}`] });
+        assert.equal(new Set(calls).size, calls.length, 'geen stand dubbel doorzocht');
+      }
     }
   }
 });
 
+test('findRescue: tijd op geeft de beste stand tot dan toe', () => {
+  let t = 0;
+  const result = findRescue(range(100), { solver: (p) => { t += 10; return p <= 60 ? [p] : null; }, budget: 60, now: () => t });
+  assert.ok(result.index > 0 && result.index <= 60);
+  assert.deepEqual(result.path, [result.index]);
+});
+
 test('findRescue: geen winst te vinden of geen standen geeft null', () => {
-  assert.equal(findRescue(range(20), fake(-1)), null);
-  assert.equal(findRescue([], fake(5)), null);
+  assert.equal(findRescue(range(20), { solver: fake(() => false) }), null);
+  assert.equal(findRescue([], { solver: fake(() => true) }), null);
 });
 
 test('redden na willekeurig spelen: het plan leidt vanaf de geredde stand naar winst', () => {
@@ -92,4 +102,24 @@ test('hintedMove: tik op een oplichtende kaart volgt de hint, andere kaarten nie
   assert.deepEqual(hintedMove({ source: [3, 5], target: 9 }, columns, 9, -1), { ...move, to: 9 }, 'lege doelkolom');
   assert.equal(hintedMove({}, columns, 3, 5), null);
   assert.equal(hintedMove({ deal: true }, columns, 3, 5), null);
+});
+
+test('opslag: de gevonden route blijft bewaard, en een kapotte route kost het spel niet', () => {
+  const start = levelDeal(2, 1);
+  const moves = solve(start);
+  const state = apply(start, moves[0]).state;
+  const saved = JSON.parse(JSON.stringify(encodeSave(2, state, [start], 1, { start, moves })));
+  const restored = restoreSaved(saved);
+  assert.deepEqual(restored.route, { start, moves });
+  assert.equal(planMoves(restored.route.start, restored.route.moves).size, moves.length);
+  for (const route of [5, {}, { start: saved.route.start }, { start: { suits: 3 }, moves: [] }]) {
+    const other = restoreSaved({ ...saved, route });
+    assert.deepEqual(other.state, state);
+    assert.equal(other.route, undefined);
+  }
+  for (const bad of [[[99, 0, 1]], [['x']], [0, 0, 0, 0, 0, 0]]) {
+    const other = restoreSaved({ ...saved, route: { ...saved.route, moves: bad } });
+    assert.throws(() => planMoves(other.route.start, other.route.moves));
+  }
+  assert.equal(restoreSaved(encodeSave(2, state, [start], 1)).route, undefined);
 });

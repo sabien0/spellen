@@ -6,6 +6,7 @@ import { buzz, flash } from '../core/feedback.js';
 import { load, save, remove } from '../core/storage.js';
 import { apply, canDeal, isWon, runStart } from '../games/spider/rules.js';
 import { hint, positionKey } from '../games/spider/solver.js';
+import { planMoves } from '../games/spider/rescue.js';
 import { levelDeal } from '../games/spider/level-deal.js';
 import { findGame } from '../games/registry.js';
 import { levelSeed, markSolved } from '../core/progress.js';
@@ -24,7 +25,7 @@ const KEY = 'spel:spider';
 const CONFIRM_NEW = 'Dit spel stoppen en een nieuw spel beginnen?';
 const RESCUE_FINE = 'Dit spel is nog te winnen. Hint wijst de weg.';
 const RESCUE_DONE = 'Vanaf hier is het te winnen. Hint wijst de weg.';
-const RESCUE_NONE = 'Geen weg naar winst gevonden. Ga met Ongedaan verder terug.';
+const RESCUE_NONE = 'Geen weg naar winst gevonden. Kies via Nieuw spel een ander level.';
 const RESCUE_ERROR = 'Er ging iets mis bij het zoeken.';
 const GEN_ERROR = 'Er ging iets mis bij het schudden van de kaarten.';
 const LOADING = `
@@ -92,16 +93,6 @@ export function hintedMove(marks, columns, col, index) {
   return onSource || onTarget ? { type: 'move', from, index: first, to: marks.target } : null;
 }
 
-// The winning moves from `state` by position, so Hint can follow them.
-export function planMoves(state, path) {
-  const plan = new Map();
-  for (const move of path) {
-    plan.set(positionKey(state), move);
-    state = apply(state, move).state;
-  }
-  return plan;
-}
-
 export function rescueQuestion(steps) {
   return `${steps === 1 ? '1 zet' : `${steps} zetten`} teruggaan? Vanaf daar is dit spel nog te winnen.`;
 }
@@ -150,7 +141,8 @@ export function mountSpiderView(root) {
   let glide = null; // AbortController of a running move or deal animation
   let size = null;
   let press = null; // pointer state
-  let plan = new Map(); // winning moves found by Redden
+  let route = null; // { start, moves }: the winning path found by Redden, kept in the save
+  let plan = new Map(); // the same path as position -> move
   let stopRescue = null; // stops a running rescue search
 
   const later = (fn, ms) => {
@@ -209,7 +201,7 @@ export function mountSpiderView(root) {
     if (saved && saved.level === lvl && saved.levelNr === nr) {
       level = lvl;
       levelNr = nr;
-      play(saved.state, saved.history);
+      play(saved.state, saved.history, saved.route);
       return;
     }
     const go = () => { remove(KEY); start(lvl, nr); };
@@ -235,12 +227,21 @@ export function mountSpiderView(root) {
     });
   }
 
-  const persist = () => save(KEY, encodeSave(level, state, history, levelNr));
+  const persist = () => save(KEY, encodeSave(level, state, history, levelNr, route));
 
-  function play(s, h) {
+  function setRoute(start, moves) {
+    plan = planMoves(start, moves);
+    route = { start, moves };
+  }
+
+  function play(s, h, savedRoute = null) {
     state = s;
     history = h;
+    route = null;
     plan = new Map();
+    if (savedRoute) {
+      try { setRoute(savedRoute.start, savedRoute.moves); } catch { /* not a legal path: play on without */ }
+    }
     message = '';
     marks = {};
     setScreen(`
@@ -419,11 +420,11 @@ export function mountSpiderView(root) {
     marks = {};
     const el = overlay(`
       <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
-      <p role="status">Zoeken naar een weg naar winst…</p>
+      <p role="status">Zoeken naar een weg naar winst… Dit kan even duren.</p>
       <div class="panel-actions"><button type="button" data-stop>Annuleren</button></div>`, true);
     const close = (text) => {
       cancelRescue();
-      el.remove();
+      dismiss(el);
       busy = false;
       message = text;
       paint();
@@ -433,7 +434,8 @@ export function mountSpiderView(root) {
       if (!result) { close(RESCUE_NONE); return; }
       const steps = history.length - result.index;
       if (!steps) {
-        plan = planMoves(state, result.path);
+        setRoute(state, result.path);
+        persist();
         close(RESCUE_FINE);
         return;
       }
@@ -441,7 +443,7 @@ export function mountSpiderView(root) {
       confirm(rescueQuestion(steps), () => {
         state = history[result.index];
         history = history.slice(0, result.index);
-        plan = planMoves(state, result.path);
+        setRoute(state, result.path);
         message = RESCUE_DONE;
         persist();
         paint();
@@ -546,6 +548,14 @@ export function mountSpiderView(root) {
     return el;
   }
 
+  // Removes a panel; for a moment it still catches taps, so the second tap of a double tap
+  // does not land on the buttons that were under it.
+  function dismiss(el) {
+    el.className = 'tap-guard';
+    el.innerHTML = '';
+    later(() => el.remove(), 350);
+  }
+
   function showFinish() {
     const el = overlay(`
       <h2>Gewonnen!</h2>
@@ -572,9 +582,9 @@ export function mountSpiderView(root) {
         <button class="primary" type="button" data-yes>Ja</button>
         <button type="button" data-no>Nee</button>
       </div>`, false);
-    el.querySelector('[data-yes]').addEventListener('click', () => { el.remove(); onYes(); });
-    el.querySelector('[data-no]').addEventListener('click', () => el.remove());
-    el.addEventListener('click', (ev) => { if (ev.target === el) el.remove(); });
+    el.querySelector('[data-yes]').addEventListener('click', () => { dismiss(el); onYes(); });
+    el.querySelector('[data-no]').addEventListener('click', () => dismiss(el));
+    el.addEventListener('click', (ev) => { if (ev.target === el && el.firstChild) dismiss(el); });
   }
 
   // Re-layout when the screen size changes (rotation, address bar).
@@ -608,7 +618,7 @@ export function mountSpiderView(root) {
     if (restored) {
       level = restored.level;
       levelNr = restored.levelNr ?? null;
-      play(restored.state, restored.history);
+      play(restored.state, restored.history, restored.route);
       resumed = true;
     }
   } catch { /* corrupt save */ }

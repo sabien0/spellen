@@ -825,6 +825,7 @@ button:focus-visible,
 }
 
 .overlay.center { align-items: center; }
+.tap-guard { position: fixed; inset: 0; z-index: 10; }
 
 .panel {
   width: 100%;
