@@ -52,6 +52,9 @@ html, body {
   line-height: 1.4;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+  /* A tap on selectable text opens a Google search in Chrome (Touch to Search). */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 button {

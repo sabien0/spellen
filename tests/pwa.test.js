@@ -66,3 +66,11 @@ test('index.html links the manifest and theme color', () => {
   assert.match(html, /rel="manifest" href="manifest\.webmanifest"/);
   assert.match(html, /name="theme-color" content="#E0457B"/);
 });
+
+test('text is not selectable, so a tap never opens a Google search', () => {
+  const css = readFileSync(join(decoded, 'css/app.css'), 'utf8');
+  const body = css.match(/^html, body \{([^}]*)\}/m);
+  assert.ok(body, 'app.css must style html, body');
+  assert.match(body[1], /(^|\s)user-select: none;/);
+  assert.doesNotMatch(css, /user-select:\s*(text|all|auto|contain)/);
+});
